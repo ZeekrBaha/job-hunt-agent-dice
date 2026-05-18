@@ -1,0 +1,33 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+.ruff_cache/
+.pytest_cache/
+
+# Env / secrets
+.env
+.env.local
+.env.example.old
+*.env.backup
+
+# Playwright
+.playwright/
+playwright-auth/
+
+# Runtime artifacts (SQLite, cached auth, CSV, screenshots)
+data/*
+!data/.gitkeep
+
+# Personal docs (resume PDFs/TXT, etc.)
+resumes/*
+!resumes/.gitkeep
+
+# Claude / agent internal context
+AGENTS.md
+
+# OS
+.DS_Store
