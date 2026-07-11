@@ -25,6 +25,55 @@ from config import settings
 DICE_AUTH_FILE = settings.data_dir / "dice_auth.json"
 LI_AUTH_FILE = settings.data_dir / "linkedin_auth.json"
 
+_SUCCESS_PHRASES = (
+    "application submitted",
+    "you've applied",
+    "application sent",
+    "thanks for applying",
+    "successfully applied",
+    "your application",
+    "applied successfully",
+    "application complete",
+    "application received",
+)
+
+
+def resolve_dice_apply_confirmation(
+    *,
+    banner_found: bool,
+    current_url: str,
+    url_before_submit: str,
+    applied_button_found: bool,
+    submit_button_present: bool,
+    page_text: str,
+) -> tuple[str, str]:
+    """Decide the apply outcome from the signals gathered after clicking Submit.
+
+    Pulled out of _apply_dice as a pure function so the confirmation logic
+    is testable without mocking a Playwright Page.
+    """
+    if banner_found:
+        return "applied", "dice easy-apply (confirmed)"
+
+    if current_url != url_before_submit or "wizard" not in current_url:
+        return "applied", f"submitted (url changed to {current_url.split('?')[0]})"
+
+    if applied_button_found:
+        return "applied", "dice easy-apply (button changed to Applied)"
+
+    if not submit_button_present:
+        return "applied", "submitted (submit button disappeared)"
+
+    matched = next((p for p in _SUCCESS_PHRASES if p in page_text.lower()), None)
+    if matched:
+        return "applied", f"submitted (page text: {matched!r})"
+
+    # Submit was clicked but Dice UI shows no detectable confirmation signal.
+    # Report this distinctly from a confirmed apply — collapsing it into
+    # "applied" made the applied_count metric count submissions we never
+    # actually verified went through.
+    return "applied_unconfirmed", "submitted (unconfirmed — no banner/redirect/button signal detected)"
+
 
 async def _dice_login(ctx: BrowserContext) -> bool:
     if DICE_AUTH_FILE.exists():
@@ -56,7 +105,7 @@ async def _dice_login(ctx: BrowserContext) -> bool:
         await human_click(page, "button[data-testid='sign-in-button']")
         await human_delay(1.0, 2.5)
         await page.wait_for_selector("input[type='password']", timeout=15_000)
-        await human_type(page, "input[type='password']", settings.dice_password)
+        await human_type(page, "input[type='password']", settings.dice_password.get_secret_value())
         await human_delay(0.5, 1.0)
         submit = await page.query_selector(
             "button[data-testid='submit-password-button'], button[type='submit']"
@@ -99,7 +148,8 @@ async def _click_first(page: Page, selectors: list[str], timeout_ms: int = 10_00
 
 
 async def _apply_dice(page: Page, job: Job) -> tuple[str, str]:
-    await page.goto(job.url, wait_until="domcontentloaded", timeout=45_000)
+    job_url = job.url if job.url.startswith("http") else f"https://www.dice.com{job.url}"
+    await page.goto(job_url, wait_until="domcontentloaded", timeout=45_000)
     await human_delay(1.5, 3.5)
     await random_mouse_jitter(page)
 
@@ -138,47 +188,44 @@ async def _apply_dice(page: Page, job: Job) -> tuple[str, str]:
     ):
         return "failed", "submit button not found"
 
-    await human_delay(2.0, 4.0)
+    url_before_submit = page.url
+    await human_delay(5.0, 8.0)
 
-    confirmed = False
-    confirmation_msg = ""
-
+    # Give the success banner a chance to appear before gathering the rest
+    # of the signals — this is also a real wait, not just a detection check.
+    banner_found = False
     try:
         await page.wait_for_selector(
-            "text=/application submitted|you.?ve applied|application sent|thanks for applying|successfully applied/i",
-            timeout=15_000,
+            "text=/application submitted|you.?ve applied|application sent|thanks for applying|successfully applied|your application|application complete|applied successfully/i",
+            timeout=10_000,
         )
-        confirmed = True
-        confirmation_msg = "dice easy-apply (confirmed)"
+        banner_found = True
     except Exception:
         pass
 
-    if not confirmed:
-        wizard_gone = "wizard" not in page.url
-        if wizard_gone:
-            confirmed = True
-            confirmation_msg = f"submitted (redirected to {page.url.split('?')[0]})"
-        else:
-            applied_btn = await page.query_selector(
-                "[data-testid='apply-button']:has-text('Applied')"
-            )
-            if applied_btn:
-                confirmed = True
-                confirmation_msg = "dice easy-apply (button changed to Applied)"
-            else:
-                # Submit button gone = submission accepted (Dice changed confirmation UI)
-                submit_still_present = await page.query_selector("button:has-text('Submit')")
-                if not submit_still_present:
-                    confirmed = True
-                    confirmation_msg = "submitted (submit button disappeared)"
-                else:
-                    return "failed", "no confirmation after submit (banner/redirect/button check all failed)"
+    current_url = page.url
+    applied_button_found = bool(
+        await page.query_selector("[data-testid='apply-button']:has-text('Applied')")
+    )
+    submit_button_present = bool(await page.query_selector("button:has-text('Submit')"))
+    try:
+        page_text = (await page.inner_text("body")) or ""
+    except Exception:
+        page_text = ""
 
-    return "applied" if confirmed else "failed", confirmation_msg
+    return resolve_dice_apply_confirmation(
+        banner_found=banner_found,
+        current_url=current_url,
+        url_before_submit=url_before_submit,
+        applied_button_found=applied_button_found,
+        submit_button_present=submit_button_present,
+        page_text=page_text,
+    )
 
 
 async def _apply_linkedin(page: Page, job: Job) -> tuple[str, str]:
-    await page.goto(job.url, wait_until="domcontentloaded", timeout=45_000)
+    job_url = job.url if job.url.startswith("http") else f"https://www.linkedin.com{job.url}"
+    await page.goto(job_url, wait_until="domcontentloaded", timeout=45_000)
     await human_delay(1.5, 3.0)
     btn = await page.query_selector("button.jobs-apply-button")
     if not btn:
@@ -238,7 +285,7 @@ async def apply_to(jobs: list[Job]) -> list[Application]:
         await dice_ctx.add_init_script(
             "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
         )
-        print(f"[apply] logging into Dice…")
+        print("[apply] logging into Dice…")
         logged_in = await _dice_login(dice_ctx)
         print(f"[apply] dice login: {'ok' if logged_in else 'FAILED'}")
         dice_page = await dice_ctx.new_page()
@@ -269,7 +316,9 @@ async def apply_to(jobs: list[Job]) -> list[Application]:
             else:
                 status, msg = await _apply_linkedin(li_page, j)
             print(f"                → {status} — {msg}")
-            if status == "applied":
+            if status in ("applied", "applied_unconfirmed"):
+                # A submit was actually clicked either way; count it against
+                # the cap so an unconfirmed run doesn't bypass MAX_APPLIES.
                 applied += 1
             results.append(Application(job_id=j.id, status=status, message=msg))
             await human_delay(3.0, 8.0)

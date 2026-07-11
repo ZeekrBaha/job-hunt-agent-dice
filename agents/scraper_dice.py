@@ -87,13 +87,14 @@ async def scrape_dice() -> list[Job]:
                         )
                         if not link_el:
                             continue
-                        href = await link_el.get_attribute("href") or ""
+                        _raw_href = await link_el.get_attribute("href") or ""
+                        href = _raw_href if _raw_href.startswith("http") else f"https://www.dice.com{_raw_href}"
                         aria = await link_el.get_attribute("aria-label") or ""
                         m = _TITLE_RE.match(aria)
                         title = m.group(1) if m else aria or "(unknown)"
 
                         text = (await card.inner_text()).strip()
-                        lines = [l.strip() for l in text.split("\n") if l.strip()]
+                        lines = [ln.strip() for ln in text.split("\n") if ln.strip()]
                         company = lines[0] if lines else ""
                         loc = location
                         for line in lines:

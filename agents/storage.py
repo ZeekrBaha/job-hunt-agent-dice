@@ -42,7 +42,9 @@ class Application(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id"))
-    status: Mapped[str] = mapped_column(String(32))  # pending | applied | failed | skipped
+    status: Mapped[str] = mapped_column(
+        String(32)
+    )  # pending | applied | applied_unconfirmed | failed | skipped
     message: Mapped[str] = mapped_column(Text, default="")
     applied_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
