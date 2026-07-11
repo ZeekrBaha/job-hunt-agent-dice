@@ -51,7 +51,7 @@ def send_report(
     if not settings.resend_api_key or not settings.report_email_to:
         return None
 
-    resend.api_key = settings.resend_api_key
+    resend.api_key = settings.resend_api_key.get_secret_value()
     app_by_job = {a.job_id: a for a in apps}
     rows = [
         {

@@ -122,10 +122,10 @@ A typical run on Dice: **~55 scraped → ~17 new → ~16 applied → 1 email**.
 
 ### Auto-apply (gated)
 - **Off by default** (`AUTO_APPLY=false`) — first day is observe-only.
-- Optional cap: `MAX_APPLIES_PER_RUN` (0 = unlimited).
-- **Dice flow (tested)**: persistent login (`data/dice_auth.json`) → click `apply-button` → walk wizard (Next × 3) → Submit → confirm via banner / URL redirect / `Applied` button state / submit-button-disappearance fallback.
+- Cap: `MAX_APPLIES_PER_RUN` (default `10`; `0` = unlimited — not recommended).
+- **Dice flow (tested)**: persistent login (`data/dice_auth.json`) → click `apply-button` → walk wizard (Next × 3) → Submit → confirm via banner / URL redirect / `Applied` button state / submit-button-disappearance / page-text scan. If none of those signals fire, the submission is recorded as `applied_unconfirmed`, not `applied` — a submit click with no detectable confirmation is not counted toward the "applied" success metric, though it still counts against `MAX_APPLIES_PER_RUN` and won't be re-attempted next run.
 - **LinkedIn flow (untested in practice)**: click `jobs-apply-button` → submit modal → wait for "application sent".
-- Per-attempt outcome stored on `Application{status, message}`: `applied | skipped | failed`.
+- Per-attempt outcome stored on `Application{status, message}`: `applied | applied_unconfirmed | skipped | failed`.
 
 ### Reporting
 - HTML email via **Resend** (Jinja template).
@@ -196,7 +196,7 @@ job-hunt schedule --hour 7 --minute 0   # daily at 07:00 CT
 | `SEARCH_LOCATIONS` | `Remote` | Comma-separated |
 | `MIN_MATCH_SCORE` | `0.72` | Cosine threshold for "matched" |
 | `AUTO_APPLY` | `false` | Master gate for any submission |
-| `MAX_APPLIES_PER_RUN` | `0` | 0 = uncapped |
+| `MAX_APPLIES_PER_RUN` | `10` | 0 = uncapped — not recommended with `AUTO_APPLY=true` |
 | `LANGFUSE_*` / `PHOENIX_COLLECTOR_ENDPOINT` | — | Tracing (optional) |
 
 ---

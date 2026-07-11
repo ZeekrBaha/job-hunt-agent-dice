@@ -1,7 +1,6 @@
 """LinkedIn Jobs scraper with persisted auth session (storage_state.json)."""
 from __future__ import annotations
 
-from pathlib import Path
 from urllib.parse import quote_plus
 
 from playwright.async_api import async_playwright, BrowserContext
@@ -20,7 +19,7 @@ async def _login(ctx: BrowserContext) -> None:
     page = await ctx.new_page()
     await page.goto("https://www.linkedin.com/login", wait_until="domcontentloaded")
     await page.fill("input#username", settings.linkedin_email)
-    await page.fill("input#password", settings.linkedin_password)
+    await page.fill("input#password", settings.linkedin_password.get_secret_value())
     await page.click("button[type='submit']")
     await page.wait_for_url("**/feed/**", timeout=60_000)
     await ctx.storage_state(path=AUTH_FILE.as_posix())

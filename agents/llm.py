@@ -18,9 +18,9 @@ class LLM:
     def __init__(self, provider: Provider | None = None) -> None:
         self.provider: Provider = provider or settings.llm_provider  # type: ignore
         if self.provider == "claude":
-            self._claude = Anthropic(api_key=settings.anthropic_api_key)
+            self._claude = Anthropic(api_key=settings.anthropic_api_key.get_secret_value())
         elif self.provider == "openai":
-            self._openai = OpenAI(api_key=settings.openai_api_key)
+            self._openai = OpenAI(api_key=settings.openai_api_key.get_secret_value())
         else:
             raise ValueError(f"Unknown provider: {self.provider}")
 
